@@ -135,7 +135,11 @@ class QfProfileNotifier extends StateNotifier<QfUserProfile?> {
 }
 
 final authServiceProvider = Provider<AuthService>((ref) {
-  return AuthService(ref.watch(localStorageProvider), ref.watch(firestoreServiceProvider));
+  return AuthService(
+    ref.watch(localStorageProvider),
+    ref.watch(firestoreServiceProvider),
+    ensureLinked: () => ref.read(qfIdentityLinkProvider).ensureLinked(),
+  );
 });
 
 final qfAuthServiceProvider = Provider<QFAuthService>((ref) {
@@ -148,6 +152,7 @@ final qfIdentityLinkProvider = Provider<QfIdentityLinkService>((ref) {
   return QfIdentityLinkService(
     ref.watch(localStorageProvider),
     ref.watch(firestoreServiceProvider),
+    () => ref.read(qfAuthServiceProvider).refreshAccessToken(),
   );
 });
 

@@ -274,7 +274,18 @@ class QFAuthService {
 
   /// Refresh the access token using the refresh token.
   /// Uses HTTP Basic auth to match Hydra's default `client_secret_basic`.
-  Future<bool> refreshAccessToken() async {
+  ///
+  /// Concurrent callers share one request: refresh tokens are single-use,
+  /// and spending one twice can end the whole session.
+  Future<bool> refreshAccessToken() {
+    return _refreshInFlight ??= _refreshAccessToken().whenComplete(() {
+      _refreshInFlight = null;
+    });
+  }
+
+  Future<bool>? _refreshInFlight;
+
+  Future<bool> _refreshAccessToken() async {
     final refreshToken = _storage.refreshToken;
     if (refreshToken == null) return false;
 
@@ -318,6 +329,8 @@ class QFAuthService {
         if (newRefreshToken != null) {
           await _storage.setRefreshToken(newRefreshToken);
         }
+        final newIdToken = data['id_token'] as String?;
+        if (newIdToken != null) await _storage.setQfIdToken(newIdToken);
         return true;
       }
     } catch (e) {

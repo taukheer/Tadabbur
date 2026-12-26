@@ -62,6 +62,7 @@ void main() {
     final auth = AuthService(
       storage,
       firestore,
+      ensureLinked: () async => true,
       deleteCloudAccount: () async => throw Exception('offline'),
     );
 
@@ -77,6 +78,27 @@ void main() {
     expect(firestore.userId, 'uid', reason: 'sync has to keep working');
   });
 
+  test('refuses to delete when linked to the wrong cloud account', () async {
+    final storage = await signedInStorage();
+    final firestore = _FakeFirestore();
+    var called = false;
+    final auth = AuthService(
+      storage,
+      firestore,
+      ensureLinked: () async => false,
+      deleteCloudAccount: () async => called = true,
+    );
+
+    await expectLater(
+      auth.deleteAccount(),
+      throwsA(isA<AccountNotLinkedException>()),
+    );
+
+    expect(called, isFalse);
+    expect(storage.authToken, 'access');
+    expect(firestore.userId, 'uid');
+  });
+
   test('a successful deletion clears data and sign-in tokens', () async {
     final storage = await signedInStorage();
     final firestore = _FakeFirestore();
@@ -84,6 +106,7 @@ void main() {
     final auth = AuthService(
       storage,
       firestore,
+      ensureLinked: () async => true,
       deleteCloudAccount: () async => syncUserDuringDelete = firestore.userId,
     );
 

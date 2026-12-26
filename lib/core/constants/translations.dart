@@ -200,6 +200,8 @@ class AppTranslations {
       'feedback_thanks_subtitle': 'Your feedback helps us improve.',
       'feedback_we_read': 'We read every message.',
       'feedback_send_btn': 'Send',
+      'delete_account_not_linked':
+          'Nothing was deleted. Check your connection, or sign out and sign in with Quran.com again, then retry.',
       'delete_account_failed': 
           'Your account was not fully deleted. Check your connection and try again.',
       'signout_confirm_title': 'Sign out of quran.com?',

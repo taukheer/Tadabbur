@@ -33,7 +33,26 @@ class QfIdentityLinkService {
   final LocalStorageService _storage;
   final FirestoreService _firestore;
 
-  QfIdentityLinkService(this._storage, this._firestore);
+  /// Gets new tokens from QF, which stores a fresh id_token.
+  final Future<bool> Function() _refreshTokens;
+
+  QfIdentityLinkService(this._storage, this._firestore, this._refreshTokens);
+
+  /// Whether the Firebase session belongs to the signed-in user, trying
+  /// to link it first if it doesn't. Always true for other sign-in types,
+  /// which have no account to link to.
+  Future<bool> ensureLinked() async {
+    if (_storage.authType != AuthType.quranFoundation) return true;
+    if (_isLinked) return true;
+    await linkIfNeeded();
+    return _isLinked;
+  }
+
+  bool get _isLinked {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    return uid != null &&
+        (uid.startsWith('qf_') || uid == _storage.qfLinkedUid);
+  }
 
   static const _functionName = 'signInWithQf';
 
@@ -65,12 +84,31 @@ class QfIdentityLinkService {
     // account replaced since the last run needs upgrading again.
     if (_storage.qfLinkedUid == currentUid) return;
 
-    final idToken = await _storage.getQfIdToken();
-    if (idToken == null || idToken.isEmpty) {
-      debugPrint('[QfLink] skipping — no stored id_token');
+    final stored = await _storage.getQfIdToken();
+    if (stored != null &&
+        stored.isNotEmpty &&
+        await _linkWith(stored, currentUid)) {
       return;
     }
 
+    // id_tokens are short-lived, so the stored one is usually too old
+    // when the session is replaced long after sign-in.
+    await _storage.setQfIdToken(null);
+    if (!await _refreshTokens()) {
+      debugPrint('[QfLink] could not refresh — will retry next launch');
+      return;
+    }
+    final fresh = await _storage.getQfIdToken();
+    if (fresh == null || fresh.isEmpty) {
+      debugPrint('[QfLink] refresh returned no id_token');
+      return;
+    }
+    await _linkWith(fresh, currentUid);
+  }
+
+  /// Returns false only if the token itself was rejected, meaning a
+  /// newer one is worth trying.
+  Future<bool> _linkWith(String idToken, String currentUid) async {
     try {
       final callable = FirebaseFunctions.instanceFor(region: 'us-central1')
           .httpsCallable(_functionName);
@@ -84,13 +122,13 @@ class QfIdentityLinkService {
       final token = result.data['token'] as String?;
       if (token == null || token.isEmpty) {
         debugPrint('[QfLink] function returned no token');
-        return;
+        return true;
       }
 
       final cred =
           await FirebaseAuth.instance.signInWithCustomToken(token);
       final newUid = cred.user?.uid;
-      if (newUid == null) return;
+      if (newUid == null) return true;
 
       // Point local state and Firestore at the new UID. The rules
       // require `request.auth.uid == docId`, so a stale userId here
@@ -102,17 +140,14 @@ class QfIdentityLinkService {
       debugPrint('[QfLink] signed in '
           '(migrated=${result.data['migrated']})');
     } on FirebaseFunctionsException catch (e) {
-      // The token was rejected — almost always because id_tokens are
-      // short-lived and this ran many launches after sign-in. Retrying
-      // can't help until the user signs in again, so stop asking.
       if (e.code == 'permission-denied' || e.code == 'invalid-argument') {
-        debugPrint('[QfLink] token rejected (${e.code}) — clearing id_token');
-        await _storage.setQfIdToken(null);
-        return;
+        debugPrint('[QfLink] token rejected (${e.code})');
+        return false;
       }
       debugPrint('[QfLink] failed (${e.code}) — will retry next launch');
     } catch (e) {
       debugPrint('[QfLink] failed: $e — will retry next launch');
     }
+    return true;
   }
 }

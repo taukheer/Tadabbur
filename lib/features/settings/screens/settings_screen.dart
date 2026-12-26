@@ -8,6 +8,7 @@ import 'package:tadabbur/core/constants/translations.dart';
 import 'package:tadabbur/core/models/reciter.dart';
 import 'package:tadabbur/core/models/tafsir_option.dart';
 import 'package:tadabbur/core/providers/app_providers.dart';
+import 'package:tadabbur/core/services/auth_service.dart';
 import 'package:tadabbur/core/services/local_storage_service.dart';
 import 'package:tadabbur/core/services/sync_reporter.dart';
 import 'package:tadabbur/core/models/daily_portion.dart';
@@ -2422,7 +2423,12 @@ class _DeleteAccountButtonState extends ConsumerState<_DeleteAccountButton> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              AppTranslations.get('delete_account_failed', lang),
+              AppTranslations.get(
+                e is AccountNotLinkedException
+                    ? 'delete_account_not_linked'
+                    : 'delete_account_failed',
+                lang,
+              ),
             ),
             backgroundColor: Theme.of(context).colorScheme.error,
           ),

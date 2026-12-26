@@ -21,6 +21,12 @@ class AuthUser {
   });
 }
 
+/// The app isn't connected to the signed-in user's cloud account, so
+/// deleting now would remove the wrong one.
+class AccountNotLinkedException implements Exception {
+  const AccountNotLinkedException();
+}
+
 class AuthService {
   final LocalStorageService _storage;
   final FirestoreService _firestore;
@@ -31,12 +37,15 @@ class AuthService {
   AuthUser? _currentUser;
 
   final Future<void> Function() _deleteCloudAccount;
+  final Future<bool> Function() _ensureLinked;
 
   AuthService(
     this._storage,
     this._firestore, {
+    required Future<bool> Function() ensureLinked,
     @visibleForTesting Future<void> Function()? deleteCloudAccount,
-  }) : _deleteCloudAccount = deleteCloudAccount ?? _deleteFirebaseAccount;
+  })  : _ensureLinked = ensureLinked,
+        _deleteCloudAccount = deleteCloudAccount ?? _deleteFirebaseAccount;
 
   AuthUser? get currentUser => _currentUser;
   bool get isSignedIn => _currentUser != null;
@@ -173,6 +182,8 @@ class AuthService {
   Future<void> deleteAccount({
     Future<void> Function()? beforeLocalClear,
   }) async {
+    if (!await _ensureLinked()) throw const AccountNotLinkedException();
+
     // Stop background syncs from writing data back mid-deletion.
     final firestoreUser = _firestore.userId;
     _firestore.resetUser();
