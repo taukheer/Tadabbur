@@ -103,31 +103,13 @@ class QfProfileNotifier extends StateNotifier<QfUserProfile?> {
           _ref.read(localStorageProvider).qfProfileJson,
         ));
 
-  /// Fetch the freshest profile from QF and cache it. No-op for guest
-  /// users or non-QF auth types — guarded at the service layer too,
-  /// but shortcut here to avoid a pointless network round-trip.
-  ///
-  /// QF's `/v1/users/me` currently returns 403 on our client (scope
-  /// config on their side); [setFromAuthUser] is the reliable path
-  /// because the OIDC id_token already carries name + email. This
-  /// method stays in place for when the endpoint starts answering.
-  Future<void> refresh() async {
-    final storage = _ref.read(localStorageProvider);
-    if (storage.authType != AuthType.quranFoundation) return;
-    final userApi = _ref.read(userApiProvider);
-    final raw = await userApi.getUserProfile();
-    if (raw == null) return;
-    final profile = QfUserProfile.fromJson(raw);
-    state = profile;
-    await storage.setQfProfileJson(profile.encode());
-  }
-
   /// Populate the profile directly from the AuthUser we built out of
   /// the OIDC id_token during `QFAuthService.exchangeCode`. We do
   /// this on every successful OAuth exchange so the identity card
-  /// shows up immediately without waiting for a network round-trip —
-  /// and so that a broken `/v1/users/me` endpoint can't hide the
-  /// fact that the user is signed in.
+  /// shows up immediately without a network round-trip. The id_token is
+  /// the only source: the QF User API has no profile endpoint. If a
+  /// refresh between sign-ins is ever needed, use the OIDC endpoint
+  /// `GET https://oauth2.quran.foundation/userinfo`.
   Future<void> setFromAuthUser({
     String? id,
     String? name,

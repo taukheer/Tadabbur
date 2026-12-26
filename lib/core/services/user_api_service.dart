@@ -468,40 +468,6 @@ class UserApiService {
 
 
   // ---------------------------------------------------------------------------
-  // User profile
-  // ---------------------------------------------------------------------------
-
-  /// Fetches the signed-in user's profile (name, email, avatar).
-  ///
-  /// Probes the endpoints QF has used across versions — different
-  /// deploys surface the profile under `/v1/users/me`, `/v1/me`, or
-  /// `/v1/profile`. Returns the first non-empty response; null if
-  /// none respond (the caller hides the identity row gracefully in
-  /// that case rather than showing broken UI).
-  Future<Map<String, dynamic>?> getUserProfile() async {
-    if (!_canCallUserApi) return null;
-    const candidates = ['/v1/users/me', '/v1/me', '/v1/profile'];
-    for (final path in candidates) {
-      try {
-        final response = await _dio.get<Map<String, dynamic>>(path);
-        final data = response.data;
-        if (data != null && data.isNotEmpty) {
-          debugPrint('[UserApi] GET $path → ${response.statusCode}');
-          return data;
-        }
-      } on DioException catch (e) {
-        // 404 on this shape means "try the next candidate"; any
-        // other error (401, 5xx) also just falls through — if all
-        // candidates fail the caller gets a null and hides the row.
-        debugPrint(
-          '[UserApi] GET $path failed: ${e.response?.statusCode}',
-        );
-      }
-    }
-    return null;
-  }
-
-  // ---------------------------------------------------------------------------
   // Preferences
   // ---------------------------------------------------------------------------
 

@@ -2461,18 +2461,6 @@ class _QfIdentityRow extends ConsumerStatefulWidget {
 
 class _QfIdentityRowState extends ConsumerState<_QfIdentityRow> {
   @override
-  void initState() {
-    super.initState();
-    // Opportunistic refresh on screen open — if the cache is stale
-    // (rename, new avatar, etc.) the row updates without user action.
-    // No-op for non-QF users; no-op if the API call fails.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      ref.read(qfProfileProvider.notifier).refresh();
-    });
-  }
-
-  @override
   Widget build(BuildContext context) {
     final storage = ref.watch(localStorageProvider);
     if (storage.authType != AuthType.quranFoundation) {

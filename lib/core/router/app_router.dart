@@ -125,11 +125,8 @@ final routerProvider = Provider<GoRouter>((ref) {
 
                 // Populate the QF profile from the id_token we just
                 // decoded. The app's identity card relies on this
-                // notifier — before, it depended on a network fetch
-                // from /v1/users/me that currently 403s, so the card
-                // never rendered and the app "looked" logged out even
-                // when it wasn't. Driving it directly from the token
-                // means the identity lands immediately.
+                // notifier, and driving it directly from the token means
+                // the identity lands immediately with no extra request.
                 unawaited(ref.read(qfProfileProvider.notifier).setFromAuthUser(
                       id: user.id,
                       name: user.name,
@@ -188,11 +185,6 @@ final routerProvider = Provider<GoRouter>((ref) {
                 unawaited(
                   ref.read(journalProvider.notifier).hydrateFromQF(),
                 );
-                // Fetch the user's quran.com profile so Settings can
-                // surface "Signed in as [name] · quran.com" instead
-                // of treating OAuth as an invisible token handshake.
-                unawaited(ref.read(qfProfileProvider.notifier).refresh());
-
                 // Update the Firestore /users doc with the now-real
                 // Quran.com identity. The doc is keyed by the device's
                 // Firebase anonymous UID (Firestore rules require
