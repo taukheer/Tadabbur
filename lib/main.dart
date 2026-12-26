@@ -64,7 +64,7 @@ Future<void> _ensureAnonymousSession() async {
     }
 
     final cred = await auth.signInAnonymously();
-    debugPrint('[FirebaseAuth] anonymous sign-in: ${cred.user?.uid}');
+    debugPrint('[FirebaseAuth] anonymous sign-in: ${cred.user != null}');
   } catch (e) {
     // Non-fatal: the app stays usable offline and local storage remains
     // the source of truth. Retried on the next launch.
@@ -281,7 +281,7 @@ class _TadabburAppState extends ConsumerState<TadabburApp>
     // write target a document the rules reject, silently and forever.
     // Realigning costs nothing when they already match.
     if (storage.userId != authUid) {
-      debugPrint('[BootSync] realigning userId ${storage.userId}→$authUid');
+      debugPrint('[BootSync] realigning userId');
       await storage.setUserId(authUid);
     }
 
@@ -385,7 +385,8 @@ class _TadabburAppState extends ConsumerState<TadabburApp>
   }
 
   void _handleUri(Uri uri) {
-    debugPrint('[DeepLink] Received URI: $uri');
+    // Never log the query: the OAuth callback carries the sign-in code.
+    debugPrint('[DeepLink] Received ${uri.scheme}://${uri.host}${uri.path}');
 
     if (uri.scheme != 'com.tadabbur.tadabbur') {
       return;

@@ -418,6 +418,25 @@ class LocalStorageService {
         jsonEncode(bookmarks.map((e) => e.toJson()).toList()),
       );
 
+  static const _keyRemovedQfBookmarkIds = 'removed_qf_bookmark_ids';
+
+  /// Quran.com ids of bookmarks the user removed in the app. Sync skips
+  /// these, so a delete that is slow or fails on the server can't bring
+  /// a removed bookmark back. Keyed by id, not verse, so bookmarking the
+  /// verse again on quran.com (a new id) still syncs.
+  Set<String> get removedQfBookmarkIds =>
+      (_prefs.getStringList(_keyRemovedQfBookmarkIds) ?? const []).toSet();
+
+  Future<void> addRemovedQfBookmarkId(String id) => _prefs.setStringList(
+        _keyRemovedQfBookmarkIds,
+        ({...removedQfBookmarkIds, id}).toList(),
+      );
+
+  Future<void> forgetRemovedQfBookmarkId(String id) => _prefs.setStringList(
+        _keyRemovedQfBookmarkIds,
+        (removedQfBookmarkIds..remove(id)).toList(),
+      );
+
   // --- Journal Entries ---
 
   List<JournalEntry> getJournalEntries() {

@@ -173,7 +173,7 @@ class QFAuthService {
 
       debugPrint('[QFAuth] exchange response: ${response.statusCode}');
       if (response.statusCode != 200) {
-        debugPrint('[QFAuth] exchange error body: ${response.data}');
+        debugPrint('[QFAuth] exchange error: ${response.data?['error']}');
         return null;
       }
 
@@ -216,7 +216,7 @@ class QFAuthService {
               email: '',
               photoUrl: null,
             );
-        debugPrint('[QFAuth] Successfully authenticated as ${user.name}');
+        debugPrint('[QFAuth] Successfully authenticated');
         return user;
       }
     } catch (e) {
@@ -267,7 +267,7 @@ class QFAuthService {
         photoUrl: photoUrl,
       );
     } catch (e) {
-      debugPrint('[QFAuth] failed to parse id_token: $e');
+      debugPrint('[QFAuth] failed to parse id_token: ${e.runtimeType}');
       return null;
     }
   }
@@ -301,7 +301,8 @@ class QFAuthService {
 
       if (response.statusCode != 200) {
         debugPrint(
-          '[QFAuth] refresh error: ${response.statusCode} ${response.data}',
+          '[QFAuth] refresh error: ${response.statusCode} '
+          '${response.data?['error']}',
         );
         return false;
       }

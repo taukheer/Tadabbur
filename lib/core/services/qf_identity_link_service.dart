@@ -99,7 +99,7 @@ class QfIdentityLinkService {
       await _storage.setQfLinkedUid(newUid);
       _firestore.setUser(newUid);
 
-      debugPrint('[QfLink] signed in as $newUid '
+      debugPrint('[QfLink] signed in '
           '(migrated=${result.data['migrated']})');
     } on FirebaseFunctionsException catch (e) {
       // The token was rejected — almost always because id_tokens are

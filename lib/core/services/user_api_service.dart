@@ -30,7 +30,11 @@ class UserApiService {
   // text_uthmani in the content API.
   static const _mushafId = 4;
 
-  UserApiService(this._storage, {Future<bool> Function()? onRefreshToken})
+  UserApiService(
+    this._storage, {
+    Future<bool> Function()? onRefreshToken,
+    @visibleForTesting HttpClientAdapter? httpClientAdapter,
+  })
       : _onRefreshToken = onRefreshToken {
     _dio = Dio(BaseOptions(
       baseUrl: _baseUrl,
@@ -43,6 +47,7 @@ class UserApiService {
         'x-client-id': _clientId,
       },
     ));
+    if (httpClientAdapter != null) _dio.httpClientAdapter = httpClientAdapter;
     _dio.interceptors.add(InterceptorsWrapper(
       onRequest: (options, handler) {
         // Only attach the QF bearer token when the user is actually
@@ -122,7 +127,7 @@ class UserApiService {
   }) async {
     if (!_canCallUserApi) return;
     debugPrint(
-      '[UserApi] POST /v1/notes — saveReflection($verseKey, '
+      '[UserApi] POST /v1/notes — saveReflection('
       'shareToQR=$shareToQuranReflect)',
     );
     try {
@@ -141,8 +146,7 @@ class UserApiService {
       debugPrint('[UserApi] POST /v1/notes → ${response.statusCode}');
     } on DioException catch (e) {
       debugPrint(
-        '[UserApi] POST /v1/notes failed: ${e.response?.statusCode} '
-        '${e.response?.data}',
+        '[UserApi] POST /v1/notes failed: ${e.response?.statusCode}',
       );
       throw ApiException(
         message: 'Save reflection failed: ${e.response?.statusCode}',
@@ -171,8 +175,7 @@ class UserApiService {
       return list.map((e) => e as Map<String, dynamic>).toList();
     } on DioException catch (e) {
       debugPrint(
-        '[UserApi] GET /v1/notes failed: ${e.response?.statusCode} '
-        '${e.response?.data}',
+        '[UserApi] GET /v1/notes failed: ${e.response?.statusCode}',
       );
       return [];
     }
@@ -225,7 +228,7 @@ class UserApiService {
         '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
 
     debugPrint(
-      '[UserApi] POST /v1/activity-days — logActivityDay($dateString, $verseKey)',
+      '[UserApi] POST /v1/activity-days — logActivityDay($dateString)',
     );
     try {
       await _dio.post<Map<String, dynamic>>(
@@ -240,8 +243,7 @@ class UserApiService {
       );
     } on DioException catch (e) {
       debugPrint(
-        '[UserApi] POST /v1/activity-days failed: ${e.response?.statusCode} '
-        '${e.response?.data}',
+        '[UserApi] POST /v1/activity-days failed: ${e.response?.statusCode}',
       );
     }
   }
@@ -304,9 +306,9 @@ class UserApiService {
   /// caller must persist it: DELETE `/v1/bookmarks/{id}` is the only
   /// way to remove a bookmark, so a dropped id means the bookmark can
   /// never be deleted and will keep re-hydrating into local state.
-  Future<int?> addBookmark(String verseKey) async {
+  Future<String?> addBookmark(String verseKey) async {
     if (!_canCallUserApi) return null;
-    debugPrint('[UserApi] POST /v1/bookmarks — addBookmark($verseKey)');
+    debugPrint('[UserApi] POST /v1/bookmarks — addBookmark');
     final parts = verseKey.split(':');
     if (parts.length != 2) {
       debugPrint('[UserApi] invalid verseKey: $verseKey');
@@ -330,12 +332,11 @@ class UserApiService {
         },
       );
       final id = _extractBookmarkId(response.data);
-      debugPrint('[UserApi] POST /v1/bookmarks → id=$id');
+      debugPrint('[UserApi] POST /v1/bookmarks → hasId=${id != null}');
       return id;
     } on DioException catch (e) {
       debugPrint(
-        '[UserApi] POST /v1/bookmarks failed: ${e.response?.statusCode} '
-        '${e.response?.data}',
+        '[UserApi] POST /v1/bookmarks failed: ${e.response?.statusCode}',
       );
       return null;
     }
@@ -344,23 +345,25 @@ class UserApiService {
   /// Pull the new bookmark's id out of a POST response. QF wraps the
   /// created record inconsistently across endpoints, so probe the bare
   /// body and the common `data`/`bookmark` envelopes.
-  static int? _extractBookmarkId(Map<String, dynamic>? body) {
+  static String? _extractBookmarkId(Map<String, dynamic>? body) {
     if (body == null) return null;
-    final direct = _asInt(body['id']);
+    final direct = parseBookmarkId(body['id']);
     if (direct != null) return direct;
     for (final key in const ['data', 'bookmark', 'result']) {
       final nested = body[key];
       if (nested is Map) {
-        final id = _asInt(nested['id']);
+        final id = parseBookmarkId(nested['id']);
         if (id != null) return id;
       }
     }
     return null;
   }
 
-  static int? _asInt(dynamic v) {
-    if (v is int) return v;
-    if (v is String) return int.tryParse(v);
+  /// QF bookmark ids are opaque strings (e.g. `cmy3vxlp4000l6ve15mhw3kyb`).
+  /// Numbers are accepted too, so an older payload shape still works.
+  static String? parseBookmarkId(dynamic v) {
+    if (v is int) return v.toString();
+    if (v is String && v.isNotEmpty) return v;
     return null;
   }
 
@@ -413,7 +416,7 @@ class UserApiService {
       } on DioException catch (e) {
         debugPrint(
           '[UserApi] GET /v1/bookmarks (page $page) failed: '
-          '${e.response?.statusCode} ${e.response?.data}',
+          '${e.response?.statusCode}',
         );
         break;
       }
@@ -429,7 +432,8 @@ class UserApiService {
   /// several field names since QF's pagination envelope isn't
   /// consistent across endpoints.
   static String? _extractNextCursor(Map<String, dynamic> data) {
-    final pageInfo = data['pageInfo'] ?? data['page_info'];
+    final pageInfo =
+        data['pagination'] ?? data['pageInfo'] ?? data['page_info'];
     if (pageInfo is Map) {
       final c = pageInfo['endCursor'] ?? pageInfo['end_cursor'];
       if (c is String && c.isNotEmpty) return c;
@@ -443,7 +447,8 @@ class UserApiService {
   /// next page. `null` / missing means "unknown — keep walking the
   /// cursor if we have one."
   static bool? _hasNextPage(Map<String, dynamic> data) {
-    final pageInfo = data['pageInfo'] ?? data['page_info'];
+    final pageInfo =
+        data['pagination'] ?? data['pageInfo'] ?? data['page_info'];
     if (pageInfo is Map) {
       final h = pageInfo['hasNextPage'] ?? pageInfo['has_next_page'];
       if (h is bool) return h;
@@ -453,19 +458,37 @@ class UserApiService {
     return null;
   }
 
-  /// Removes a bookmark by its id.
-  Future<void> removeBookmark(dynamic bookmarkId) async {
+  /// Deletes a bookmark from the user's Quran.com account.
+  ///
+  /// QF's bookmark DELETE only removes standalone bookmarks. One that
+  /// sits in Favorites (the virtual `__default__` collection) is left in
+  /// place even though the call succeeds, so pass [inFavorites] to
+  /// detach it first.
+  Future<void> removeBookmark(
+    String bookmarkId, {
+    bool inFavorites = false,
+  }) async {
     if (!_canCallUserApi) return;
-    debugPrint('[UserApi] DELETE /v1/bookmarks/$bookmarkId');
+    final id = Uri.encodeComponent(bookmarkId);
+    if (inFavorites) {
+      await _deleteBookmarkAt(
+        '/v1/collections/__default__/bookmarks/$id',
+        'favorites bookmark',
+      );
+    }
+    await _deleteBookmarkAt('/v1/bookmarks/$id', 'bookmark');
+  }
+
+  Future<void> _deleteBookmarkAt(String path, String label) async {
     try {
-      await _dio.delete<Map<String, dynamic>>('/v1/bookmarks/$bookmarkId');
+      final response = await _dio.delete<Map<String, dynamic>>(path);
+      debugPrint('[UserApi] DELETE $label → ${response.statusCode}');
     } on DioException catch (e) {
       debugPrint(
-        '[UserApi] DELETE /v1/bookmarks failed: ${e.response?.statusCode}',
+        '[UserApi] DELETE $label failed: ${e.response?.statusCode}',
       );
     }
   }
-
 
   // ---------------------------------------------------------------------------
   // Preferences

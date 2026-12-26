@@ -68,7 +68,7 @@ final routerProvider = Provider<GoRouter>((ref) {
     // is responsible for navigation. Auto-redirecting would race with
     // the OAuth callback handler and steal navigation.
     errorBuilder: (context, state) {
-      debugPrint('[Router] errorBuilder fired for: ${state.uri}');
+      debugPrint('[Router] errorBuilder fired for: ${state.uri.path}');
       return const Scaffold(
         body: Center(child: CircularProgressIndicator()),
       );
@@ -148,7 +148,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                   await storage.setUserId(firebaseUid);
                   ref.read(firestoreServiceProvider).setUser(firebaseUid);
                   debugPrint(
-                    '[OAuth] upgraded local userId guest→$firebaseUid',
+                    '[OAuth] upgraded local userId from guest',
                   );
                 }
 
@@ -211,7 +211,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                   debugPrint('[OAuth] profile sync failed: $e');
                 }));
 
-                debugPrint('[OAuth] signed in as ${user.name} -> /home');
+                debugPrint('[OAuth] signed in -> /home');
                 return '/home';
               } else {
                 debugPrint('[OAuth] exchange returned null');

@@ -497,10 +497,15 @@ class BookmarkNotifier extends StateNotifier<List<Bookmark>> {
 
       final localKeys = state.map((b) => b.verseKey).toSet();
       final additions = <Bookmark>[];
+      final remoteIds = <String, String>{};
 
       for (final raw in remote) {
         final verseKey = _parseVerseKey(raw);
-        if (verseKey == null || localKeys.contains(verseKey)) continue;
+        if (verseKey == null) continue;
+        final qfId = UserApiService.parseBookmarkId(raw['id']);
+        if (_storage.removedQfBookmarkIds.contains(qfId)) continue;
+        if (qfId != null) remoteIds[verseKey] = qfId;
+        if (localKeys.contains(verseKey)) continue;
 
         String arabicText = '';
         String translationText = '';
@@ -519,15 +524,31 @@ class BookmarkNotifier extends StateNotifier<List<Bookmark>> {
           arabicText: arabicText,
           translationText: translationText,
           bookmarkedAt: _parseDate(raw) ?? DateTime.now(),
-          qfBookmarkId: _parseInt(raw['id']),
+          qfBookmarkId: qfId,
         ));
         localKeys.add(verseKey);
       }
 
-      if (additions.isEmpty) return;
+      // Fetching verse text takes a while, so drop anything the user
+      // added or removed in the meantime.
+      final removed = _storage.removedQfBookmarkIds;
+      additions.removeWhere(
+        (b) => removed.contains(b.qfBookmarkId) || isBookmarked(b.verseKey),
+      );
+      // Fill in ids for bookmarks saved before the app could read them.
+      final needsIds = state.any(
+        (b) => b.qfBookmarkId == null && remoteIds.containsKey(b.verseKey),
+      );
+      if (additions.isEmpty && !needsIds) return;
       // Sort newest first (matches local insertion order)
       additions.sort((a, b) => b.bookmarkedAt.compareTo(a.bookmarkedAt));
-      state = [...additions, ...state];
+      state = [
+        ...additions,
+        for (final b in state)
+          b.qfBookmarkId == null
+              ? b.copyWith(qfBookmarkId: remoteIds[b.verseKey])
+              : b,
+      ];
       await _storage.saveBookmarks(state);
       debugPrint(
         '[BookmarkNotifier] hydrated ${additions.length} bookmarks from QF',
@@ -639,12 +660,17 @@ class BookmarkNotifier extends StateNotifier<List<Bookmark>> {
   }
 
   /// Store the id QF assigned to a bookmark we just created, so a later
-  /// [remove] can delete it server-side. No-op if the user already
-  /// un-bookmarked the verse while the POST was in flight.
-  Future<void> _rememberQfId(String verseKey, int? qfId) async {
+  /// [remove] can delete it server-side. If the user already removed the
+  /// bookmark while the POST was in flight, delete it on QF instead.
+  Future<void> _rememberQfId(String verseKey, String? qfId) async {
     if (qfId == null) return;
     final idx = state.indexWhere((b) => b.verseKey == verseKey);
-    if (idx < 0) return;
+    if (idx < 0) {
+      await _deleteOnQf(verseKey, qfId);
+      return;
+    }
+    // Re-adding a verse can hand back the id of the earlier bookmark.
+    await _storage.forgetRemovedQfBookmarkId(qfId);
     if (state[idx].qfBookmarkId == qfId) return;
 
     final updated = [...state];
@@ -653,23 +679,33 @@ class BookmarkNotifier extends StateNotifier<List<Bookmark>> {
     await _storage.saveBookmarks(state);
   }
 
-  /// Look up a bookmark's QF id by verse key.
+  /// Delete a removed bookmark from the user's Quran.com account.
   ///
-  /// Needed for bookmarks that never captured one — either created
-  /// before the id was persisted, or removed while the POST that would
-  /// have supplied it was still in flight. Without this the DELETE is
-  /// skipped and [hydrateFromQF] pulls the bookmark straight back in on
-  /// the next foreground, so the verse reads as permanently bookmarked.
-  Future<int?> _resolveQfId(String verseKey) async {
-    try {
-      final remote = await _userApi.getBookmarks();
-      for (final raw in remote) {
-        if (_parseVerseKey(raw) == verseKey) return _parseInt(raw['id']);
-      }
-    } catch (e) {
-      debugPrint('[BookmarkNotifier] resolve QF id for $verseKey failed: $e');
+  /// Looks the bookmark up first: that supplies the id when we never
+  /// stored one, and tells us whether it is in Favorites, which needs an
+  /// extra call. Falls back to [knownId] if the lookup finds nothing.
+  Future<void> _deleteOnQf(String verseKey, String? knownId) async {
+    // Before any network call, so a sync running now can't restore it.
+    if (knownId != null) await _storage.addRemovedQfBookmarkId(knownId);
+
+    final remote = await _userApi.getBookmarks();
+    // The user may have bookmarked the verse again during the lookup.
+    if (isBookmarked(verseKey)) return;
+
+    final matches = remote.where((raw) => _parseVerseKey(raw) == verseKey);
+    if (matches.isEmpty) {
+      if (knownId != null) await _userApi.removeBookmark(knownId);
+      return;
     }
-    return null;
+    for (final raw in matches) {
+      final id = UserApiService.parseBookmarkId(raw['id']);
+      if (id == null) continue;
+      await _storage.addRemovedQfBookmarkId(id);
+      await _userApi.removeBookmark(
+        id,
+        inFavorites: raw['isInDefaultCollection'] == true,
+      );
+    }
   }
 
   Future<void> remove(String verseKey) async {
@@ -685,16 +721,8 @@ class BookmarkNotifier extends StateNotifier<List<Bookmark>> {
       },
     );
 
-    // Resolve the id when we don't have one, otherwise the QF-side
-    // bookmark survives and re-hydrates on the next foreground.
-    Future<void> deleteOnQf() async {
-      final qfBookmarkId =
-          bookmark?.qfBookmarkId ?? await _resolveQfId(verseKey);
-      if (qfBookmarkId == null) return;
-      await _userApi.removeBookmark(qfBookmarkId);
-    }
-
-    unawaited(deleteOnQf().catchError((Object e) {
+    unawaited(_deleteOnQf(verseKey, bookmark?.qfBookmarkId)
+        .catchError((Object e) {
       SyncReporter.report('bookmark · quran.com', e,
           severity: SyncSeverity.quiet);
     }));

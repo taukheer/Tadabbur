@@ -3,7 +3,8 @@ class Bookmark {
   final String arabicText;
   final String translationText;
   final DateTime bookmarkedAt;
-  final int? qfBookmarkId;
+  /// Quran.com's id for this bookmark. An opaque string, not a number.
+  final String? qfBookmarkId;
 
   const Bookmark({
     required this.verseKey,
@@ -19,7 +20,7 @@ class Bookmark {
       arabicText: json['arabic_text'] as String,
       translationText: json['translation_text'] as String,
       bookmarkedAt: DateTime.parse(json['bookmarked_at'] as String),
-      qfBookmarkId: json['qf_bookmark_id'] as int?,
+      qfBookmarkId: json['qf_bookmark_id']?.toString(),
     );
   }
 
@@ -33,7 +34,7 @@ class Bookmark {
     };
   }
 
-  Bookmark copyWith({int? qfBookmarkId}) {
+  Bookmark copyWith({String? qfBookmarkId}) {
     return Bookmark(
       verseKey: verseKey,
       arabicText: arabicText,
