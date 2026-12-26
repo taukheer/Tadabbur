@@ -17,6 +17,9 @@ service cloud.firestore {
     // document limit is 1 MiB, but user-authored content (reflections,
     // feedback) has no legitimate reason to approach that — this keeps
     // a compromised account from spamming huge docs.
+    //
+    // Only for create and update: a delete has no request.resource, so
+    // calling this there errors and denies the delete.
     function underSize(bytes) {
       return request.resource.size() < bytes;
     }
@@ -24,21 +27,24 @@ service cloud.firestore {
     // User profile + progress — owner only, bounded to 32 KiB.
     match /users/{userId} {
       allow read: if isOwner(userId);
-      allow write: if isOwner(userId) && underSize(32 * 1024);
+      allow create, update: if isOwner(userId) && underSize(32 * 1024);
+      allow delete: if isOwner(userId);
 
       // Journal entries: owner-only, per-entry cap (16 KiB) protects
       // against a pathological reflection payload blowing past any
       // reasonable notes length.
       match /journal/{entryId} {
         allow read: if isOwner(userId);
-        allow write: if isOwner(userId) && underSize(16 * 1024);
+        allow create, update: if isOwner(userId) && underSize(16 * 1024);
+        allow delete: if isOwner(userId);
       }
 
       // Bookmarks — owner-only; each doc carries the verse text
       // snapshot so a 16 KiB cap is plenty for any ayah.
       match /bookmarks/{bookmarkId} {
         allow read: if isOwner(userId);
-        allow write: if isOwner(userId) && underSize(16 * 1024);
+        allow create, update: if isOwner(userId) && underSize(16 * 1024);
+        allow delete: if isOwner(userId);
       }
     }
 
