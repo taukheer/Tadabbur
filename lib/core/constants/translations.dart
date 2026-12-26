@@ -200,7 +200,8 @@ class AppTranslations {
       'feedback_thanks_subtitle': 'Your feedback helps us improve.',
       'feedback_we_read': 'We read every message.',
       'feedback_send_btn': 'Send',
-      'delete_account_failed': 'Could not delete account',
+      'delete_account_failed': 
+          'Your account was not fully deleted. Check your connection and try again.',
       'signout_confirm_title': 'Sign out of quran.com?',
       'signout_confirm_body': 'Your local reflections and bookmarks stay on this device. Sign back in any time to resume syncing with quran.com.',
       'signout_btn': 'Sign out',

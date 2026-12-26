@@ -547,5 +547,12 @@ class LocalStorageService {
 
   // --- Clear All ---
 
-  Future<void> clearAll() => _prefs.clear();
+  /// Erases everything the app stores on this device, including the
+  /// sign-in tokens held in secure storage.
+  Future<void> clearAll() async {
+    _authToken = null;
+    _refreshToken = null;
+    await _prefs.clear();
+    await _secureStorage.deleteAll();
+  }
 }

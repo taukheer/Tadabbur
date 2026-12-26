@@ -49,6 +49,7 @@ class FirestoreService {
   }
 
   bool get hasUser => _userId != null;
+  String? get userId => _userId;
 
   int pendingCount(LocalStorageService storage) =>
       storage.getPendingJournalSyncIds().length +
@@ -354,38 +355,8 @@ class FirestoreService {
   }
 
   // ---------------------------------------------------------------------------
-  // Delete / Restore
+  // Restore
   // ---------------------------------------------------------------------------
-
-  /// Delete ALL user data from Firestore (used by Delete Account).
-  Future<void> deleteUserData() async {
-    if (_userId == null) return;
-    try {
-      final userDoc = _db.collection('users').doc(_userId);
-      await _deleteSubcollection(userDoc.collection('journal'));
-      await _deleteSubcollection(userDoc.collection('bookmarks'));
-      await userDoc.delete();
-      debugPrint('[Firestore] User data deleted');
-    } catch (e) {
-      debugPrint('[Firestore] Failed to delete user data: $e');
-      rethrow;
-    }
-  }
-
-  Future<void> _deleteSubcollection(CollectionReference ref) async {
-    final snapshot = await ref.limit(500).get();
-    if (snapshot.docs.isEmpty) return;
-
-    final batch = _db.batch();
-    for (final doc in snapshot.docs) {
-      batch.delete(doc.reference);
-    }
-    await batch.commit();
-
-    if (snapshot.docs.length == 500) {
-      await _deleteSubcollection(ref);
-    }
-  }
 
   Future<List<JournalEntry>> loadJournalEntries() async {
     if (_userId == null) return [];

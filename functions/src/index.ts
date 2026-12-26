@@ -532,3 +532,67 @@ export const signInWithQf = onCall(
     return {token, uid, migrated};
   }
 );
+
+/**
+ * Permanently deletes the caller's account and everything stored for it:
+ * the `/users` document with its subcollections, any older copies left
+ * behind by `migrateUserData`, their feedback, and the login accounts.
+ *
+ * Takes no parameters. The account is always the verified caller, so
+ * nobody can ask for someone else's to be deleted.
+ *
+ * Login accounts go last. If an earlier step fails the caller is still
+ * signed in and can retry, and every step is safe to repeat.
+ *
+ * Setup: firebase deploy --only functions:deleteAccount
+ */
+export const deleteAccount = onCall(
+  {region: "us-central1", timeoutSeconds: 120},
+  async (request) => {
+    const uid = request.auth?.uid;
+    if (!uid) {
+      throw new HttpsError("unauthenticated", "Sign in required.");
+    }
+
+    try {
+      const db = getFirestore();
+
+      // Follow `migrated_to` backwards to find every older copy.
+      const uids = new Set<string>([uid]);
+      for (const id of uids) {
+        const older = await db
+          .collection("users")
+          .where("migrated_to", "==", id)
+          .select()
+          .get();
+        older.docs.forEach((d) => uids.add(d.id));
+      }
+
+      // Older copies before the current one: they can only be found
+      // while the chain that leads to them is intact.
+      for (const id of [...uids].reverse()) {
+        const feedback = await db
+          .collection("feedback")
+          .where("user_id", "==", id)
+          .select()
+          .get();
+        await Promise.all(feedback.docs.map((d) => d.ref.delete()));
+        await db.recursiveDelete(db.collection("users").doc(id));
+      }
+
+      for (const id of [...uids].reverse()) {
+        try {
+          await getAuth().deleteUser(id);
+        } catch (err) {
+          if ((err as {code?: string}).code !== "auth/user-not-found") throw err;
+        }
+      }
+
+      logger.info("deleteAccount: done", {accounts: uids.size});
+      return {deleted: true};
+    } catch (err) {
+      logger.error("deleteAccount failed", {error: String(err)});
+      throw new HttpsError("internal", "Account deletion did not finish.");
+    }
+  }
+);

@@ -1,3 +1,5 @@
+import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
@@ -28,7 +30,13 @@ class AuthService {
 
   AuthUser? _currentUser;
 
-  AuthService(this._storage, this._firestore);
+  final Future<void> Function() _deleteCloudAccount;
+
+  AuthService(
+    this._storage,
+    this._firestore, {
+    @visibleForTesting Future<void> Function()? deleteCloudAccount,
+  }) : _deleteCloudAccount = deleteCloudAccount ?? _deleteFirebaseAccount;
 
   AuthUser? get currentUser => _currentUser;
   bool get isSignedIn => _currentUser != null;
@@ -156,18 +164,26 @@ class AuthService {
   }
 
   /// Permanently delete the user's account and all associated data.
-  /// Deletes cloud data (Firestore), local data (SharedPreferences + secure
-  /// storage), signs out from Google, and clears the in-memory user.
-  Future<void> deleteAccount() async {
-    // 1. Delete cloud data (Firestore user doc + subcollections)
+  ///
+  /// The cloud goes first, and throws if it can't be deleted, leaving
+  /// this device untouched so the user can try again. Nothing may report
+  /// the account as deleted unless this completes.
+  ///
+  /// [beforeLocalClear] runs once the cloud data is gone.
+  Future<void> deleteAccount({
+    Future<void> Function()? beforeLocalClear,
+  }) async {
+    // Stop background syncs from writing data back mid-deletion.
+    final firestoreUser = _firestore.userId;
+    _firestore.resetUser();
     try {
-      await _firestore.deleteUserData();
+      await _deleteCloudAccount();
     } catch (e) {
-      debugPrint('[AuthService] Firestore delete failed: $e');
-      // Continue with local deletion even if cloud fails
+      if (firestoreUser != null) _firestore.setUser(firestoreUser);
+      debugPrint('[AuthService] cloud account deletion failed: $e');
+      rethrow;
     }
 
-    // 2. Sign out from Google (revokes token on Google side)
     try {
       await _googleSignIn.disconnect();
     } catch (_) {
@@ -176,11 +192,52 @@ class AuthService {
       } catch (_) {}
     }
 
-    // 3. Clear all local data
-    await _storage.clearAll();
+    try {
+      await beforeLocalClear?.call();
+    } catch (e) {
+      debugPrint('[AuthService] beforeLocalClear failed: $e');
+    }
 
-    // 4. Reset in-memory state
+    await _storage.clearAll();
     _currentUser = null;
+  }
+
+  /// Ask the server to delete everything. It has to happen there: the
+  /// app can't reach older copies of the user's data or other login
+  /// accounts that belong to them.
+  static Future<void> _deleteFirebaseAccount() async {
+    final auth = FirebaseAuth.instance;
+    final user = auth.currentUser;
+    if (user == null) throw StateError('No Firebase session');
+
+    var alreadyDeleted = false;
+    try {
+      await user.getIdToken(true);
+    } on FirebaseAuthException catch (e) {
+      // An earlier attempt finished but its reply never reached us.
+      if (e.code != 'user-not-found') rethrow;
+      alreadyDeleted = true;
+    }
+
+    if (!alreadyDeleted) {
+      await FirebaseFunctions.instanceFor(region: 'us-central1')
+          .httpsCallable(
+            'deleteAccount',
+            options: HttpsCallableOptions(
+              timeout: const Duration(seconds: 120),
+            ),
+          )
+          .call<Object?>();
+    }
+
+    // Start over with a new anonymous session. Startup retries this if
+    // it fails, and the account is already gone either way.
+    try {
+      await auth.signOut();
+      await auth.signInAnonymously();
+    } catch (e) {
+      debugPrint('[AuthService] new session after deletion failed: $e');
+    }
   }
 
   Future<void> _saveUser({String? googleIdToken, String? appleIdToken}) async {

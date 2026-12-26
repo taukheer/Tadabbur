@@ -2384,13 +2384,25 @@ class _DeleteAccountButtonState extends ConsumerState<_DeleteAccountButton> {
 
     try {
       final authService = ref.read(authServiceProvider);
-      await authService.deleteAccount();
+      await authService.deleteAccount(
+        beforeLocalClear: ref.read(notificationServiceProvider).cancelAll,
+      );
 
       // Reset providers
       if (mounted) {
         ref.read(authUserProvider.notifier).state = null;
         ref.read(isLoggedInProvider.notifier).state = false;
         ref.read(hasOnboardedProvider.notifier).state = false;
+        ref.read(apiClientProvider).setAuthToken(null);
+
+        // These hold the deleted data in memory and would save it again
+        // on their next change.
+        ref.invalidate(bookmarkProvider);
+        ref.invalidate(journalProvider);
+        ref.invalidate(userProgressProvider);
+        ref.invalidate(userProfileProvider);
+        ref.invalidate(qfProfileProvider);
+        ref.invalidate(ratePromptProvider);
 
         // Navigate back to onboarding
         Navigator.of(context).popUntil((route) => route.isFirst);
@@ -2410,7 +2422,7 @@ class _DeleteAccountButtonState extends ConsumerState<_DeleteAccountButton> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              '${AppTranslations.get('delete_account_failed', lang)}: $e',
+              AppTranslations.get('delete_account_failed', lang),
             ),
             backgroundColor: Theme.of(context).colorScheme.error,
           ),
